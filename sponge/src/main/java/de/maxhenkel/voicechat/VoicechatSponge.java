@@ -2,6 +2,9 @@ package de.maxhenkel.voicechat;
 
 import com.google.inject.Inject;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.tree.LiteralCommandNode;
 import de.maxhenkel.configbuilder.ConfigBuilder;
 import de.maxhenkel.voicechat.command.VoicechatCommands;
 import de.maxhenkel.voicechat.config.SpongeTranslations;
@@ -11,14 +14,17 @@ import de.maxhenkel.voicechat.intercompatibility.SpongeCommonCompatibilityManage
 import de.maxhenkel.voicechat.net.SpongeNetManager;
 import de.maxhenkel.voicechat.plugins.PluginManager;
 import de.maxhenkel.voicechat.plugins.impl.SpongeVoicechatServiceImpl;
+import io.leangen.geantyref.TypeToken;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.server.MinecraftServer;
 import org.spongepowered.api.ResourceKey;
 import org.spongepowered.api.Server;
 import org.spongepowered.api.Sponge;
 import org.spongepowered.api.config.ConfigDir;
+import org.spongepowered.api.event.EventListenerRegistration;
 import org.spongepowered.api.event.Listener;
+import org.spongepowered.api.event.Order;
 import org.spongepowered.api.event.lifecycle.RegisterChannelEvent;
+import org.spongepowered.api.event.lifecycle.RegisterCommandEvent;
 import org.spongepowered.api.event.lifecycle.StartedEngineEvent;
 import org.spongepowered.api.network.ServerConnectionState;
 import org.spongepowered.api.network.channel.raw.RawDataChannel;
@@ -75,6 +81,9 @@ public class VoicechatSponge extends Voicechat {
         voicechat.initialize();
 
         Sponge.eventManager().registerListeners(container, CommonCompatibilityManager.INSTANCE, MethodHandles.lookup());
+        // Sponge can't parse the nested generics of this event in methods annotated with @Listener
+        Sponge.eventManager().registerListener(EventListenerRegistration.builder(new TypeToken<RegisterCommandEvent<LiteralArgumentBuilder<CommandSourceStack>>>() {
+        }).plugin(container).order(Order.DEFAULT).listener(this::onRegisterCommands).build());
     }
 
     @Listener
@@ -91,12 +100,27 @@ public class VoicechatSponge extends Voicechat {
         });
     }
 
-    @Listener
-    public void onServerStart(StartedEngineEvent<Server> event) {
-        final CommandDispatcher<CommandSourceStack> dispatcher = ((MinecraftServer) Sponge.server()).getCommands().getDispatcher();
-        SpongeCommonCompatibilityManager manager = (SpongeCommonCompatibilityManager) CommonCompatibilityManager.INSTANCE;
+    // Sponge only takes complete command builders, so the commands are collected in a dispatcher of our own first.
+    // This is called again when the data packs are reloaded, which discards all commands.
+    private void onRegisterCommands(RegisterCommandEvent<LiteralArgumentBuilder<CommandSourceStack>> event) {
+        final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        final SpongeCommonCompatibilityManager manager = (SpongeCommonCompatibilityManager) CommonCompatibilityManager.INSTANCE;
         manager.onRegisterCommands(dispatcher);
         VoicechatCommands.register(dispatcher);
+
+        for (CommandNode<CommandSourceStack> node : dispatcher.getRoot().getChildren()) {
+            if (!(node instanceof LiteralCommandNode<CommandSourceStack> literal)) {
+                continue;
+            }
+            // createBuilder doesn't copy the children
+            final LiteralArgumentBuilder<CommandSourceStack> builder = literal.createBuilder();
+            literal.getChildren().forEach(builder::then);
+            event.register(container, builder, literal.getLiteral());
+        }
+    }
+
+    @Listener
+    public void onServerStart(StartedEngineEvent<Server> event) {
         PluginManager.instance().init();
     }
 

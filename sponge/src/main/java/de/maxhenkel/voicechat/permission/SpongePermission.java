@@ -22,7 +22,6 @@ public class SpongePermission implements Permission {
                 .id(permissionNode)
                 .description(Component.text("Allows " + permissionNode))
                 .assign(type == PermissionType.EVERYONE ? PermissionDescription.ROLE_USER :
-                       type == PermissionType.NOONE ? PermissionDescription.ROLE_USER :
                        PermissionDescription.ROLE_ADMIN, true)
                 .register();
     }

@@ -16,7 +16,7 @@ apply plugin: 'mod-update'
 apply from: "https://raw.githubusercontent.com/henkelmax/mod-gradle-scripts/${mod_gradle_script_version}/mod.gradle"
 
 minecraft {
-    version("1.21.11") // or: latestRelease() or latestSnapshot()
+    version(minecraft_version)
     platform(MinecraftPlatform.SERVER)
 }
 
@@ -47,7 +47,7 @@ dependencies {
 }
 
 sponge {
-    apiVersion '18.0.0-SNAPSHOT'
+    apiVersion '22.0.0-SNAPSHOT'
     loader {
         name PluginLoaders.JAVA_PLAIN
         version '1.0.0'
